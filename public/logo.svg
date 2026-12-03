@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 80" role="img" aria-label="NairaSol Checkout">
+  <defs>
+    <linearGradient id="ns-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a3e635"/>
+      <stop offset="0.55" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="ns-word" x1="80" y1="0" x2="330" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f7ee"/>
+      <stop offset="1" stop-color="#d9f99d"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8 8)">
+    <rect width="64" height="64" rx="15" fill="url(#ns-grad)"/>
+    <path fill="#070a12" d="M20 48 V16 h6.4 L38 36.6 V16 H44.4 V48 H38 L26.4 27.4 V48 Z"/>
+    <path fill="#070a12" d="M13 27.2 L51.5 27.2 L48.6 30.6 L13 30.6 Z"/>
+    <path fill="#070a12" d="M13 34.4 L51.5 34.4 L48.6 37.8 L13 37.8 Z"/>
+  </g>
+  <text x="88" y="40" font-family="Space Grotesk, Inter, Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.5" fill="url(#ns-word)">NairaSol</text>
+  <text x="89" y="62" font-family="Space Grotesk, Inter, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="4.5" fill="#a3e635">CHECKOUT</text>
+</svg>

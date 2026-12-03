@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="NairaSol Checkout">
+  <defs>
+    <linearGradient id="ns-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a3e635"/>
+      <stop offset="0.55" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#ns-grad)"/>
+  <path fill="#070a12" d="M20 48 V16 h6.4 L38 36.6 V16 H44.4 V48 H38 L26.4 27.4 V48 Z"/>
+  <path fill="#070a12" d="M13 27.2 L51.5 27.2 L48.6 30.6 L13 30.6 Z"/>
+  <path fill="#070a12" d="M13 34.4 L51.5 34.4 L48.6 37.8 L13 37.8 Z"/>
+</svg>
