@@ -5,6 +5,7 @@ import {
   DEMO_PRICES,
   fetchPrices,
   formatAmountForUrl,
+  formatNgn,
   formatToken,
   parseNgnInput,
   roundTokenAmount,
@@ -60,6 +61,28 @@ describe('NGN conversion', () => {
     expect(formatAmountForUrl(0.5)).toBe('0.5');
     expect(formatAmountForUrl(7.3572)).toBe('7.3572');
     expect(formatAmountForUrl(0.000007)).toBe('0.000007');
+  });
+
+  it('shows kobo in naira formatting only when the value has a fraction', () => {
+    // Whole naira stays clean, fractional values keep 2 decimals so the
+    // receipt and rate line match the numbers used in the conversion.
+    expect(formatNgn(10000)).toContain('10,000');
+    expect(formatNgn(10000)).not.toContain('.00');
+    expect(formatNgn(1500.5)).toContain('1,500.50');
+    expect(formatNgn(1356.57)).toContain('1,356.57');
+    expect(formatNgn(999999999)).toContain('999,999,999');
+  });
+
+  it('keeps receipt and URL amounts identical across edge amounts', () => {
+    const rate = 1356.57;
+    for (const ngn of [1, 100, 10000, 25000, 999999999]) {
+      const payable = roundTokenAmount(convertNgnToToken(ngn, rate));
+      const url = buildSolanaPayUrl({ recipient: WALLET, amount: payable, token: 'USDC' });
+      const urlAmount = new URLSearchParams(url.split('?')[1]).get('amount');
+      expect(Number(urlAmount)).toBe(payable);
+      // Receipt text shows the same number (it may pad to 2 decimals).
+      expect(Number(formatToken(payable, 'USDC').replace(' USDC', ''))).toBe(payable);
+    }
   });
 });
 
@@ -129,6 +152,36 @@ describe('price proxy fetch', () => {
     expect(result.source).toBe('demo');
     expect(result.prices.USDC.ngn).toBe(DEMO_PRICES.USDC.ngn);
     expect(result.note).toContain('demo prices shown');
+  });
+
+  it('falls back to demo prices with a timeout note on abort', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const err = new Error('The operation was aborted');
+        err.name = 'AbortError';
+        throw err;
+      }),
+    );
+    const result = await fetchPrices();
+    expect(result.source).toBe('demo');
+    expect(result.note).toContain('timed out');
+  });
+
+  it('rejects non-finite or missing NGN prices from the proxy', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          'usd-coin': { ngn: Number.POSITIVE_INFINITY, usd: 1 },
+          solana: { ngn: 240000, usd: 150 },
+        }),
+      })),
+    );
+    const result = await fetchPrices();
+    expect(result.source).toBe('demo');
   });
 });
 
@@ -209,5 +262,30 @@ describe('Solana Pay URL', () => {
       expect(isValidSolanaAddress(reference)).toBe(true);
       expect(decodeBase58(reference)).toHaveLength(32);
     }
+  });
+
+  it('encodes label and message so special characters survive the URL', () => {
+    const url = buildSolanaPayUrl({
+      recipient: WALLET,
+      amount: 1,
+      token: 'SOL',
+      label: 'A & B = C?',
+      message: 'Pay ₦5,000 now #1 + thanks',
+      memo: 'nairasol-checkout',
+    });
+    const params = new URLSearchParams(url.split('?')[1]);
+    expect(params.get('label')).toBe('A & B = C?');
+    expect(params.get('message')).toBe('Pay ₦5,000 now #1 + thanks');
+    expect(params.get('memo')).toBe('nairasol-checkout');
+    // No raw separators leak into the query string.
+    expect(url).not.toContain('A & B');
+  });
+
+  it('accepts the real payout wallet and rejects look-alikes', () => {
+    expect(isValidSolanaAddress('DGRkJe7KjpStG3vShPeHYyga5DaxtcriDEHFNrEY675i')).toBe(true);
+    // Shortened enough that it no longer decodes to 32 bytes.
+    expect(isValidSolanaAddress('DGRkJe7KjpStG3vShPeHYyga5DaxtcriDEHFNrEY')).toBe(false);
+    expect(isValidSolanaAddress('0GRkJe7KjpStG3vShPeHYyga5DaxtcriDEHFNrEY675i')).toBe(false);
+    expect(isValidSolanaAddress(' DGRkJe7KjpStG3vShPeHYyga5DaxtcriDEHFNrEY675i ')).toBe(true);
   });
 });

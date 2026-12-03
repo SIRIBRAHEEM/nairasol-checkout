@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   convertNgnToToken,
@@ -17,8 +17,10 @@ const QUICK_AMOUNTS = [1000, 5000, 10000, 25000, 50000];
 
 function changeLabel(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '24h change not shown';
-  const sign = value > 0 ? '+' : '';
-  return sign + value.toFixed(2) + '% in 24h';
+  // Avoid "-0.00%" for tiny negative moves that round to zero.
+  const rounded = Math.round(value * 100) / 100;
+  const sign = rounded > 0 ? '+' : '';
+  return sign + rounded.toFixed(2) + '% in 24h';
 }
 
 export default function Checkout() {
@@ -33,10 +35,15 @@ export default function Checkout() {
   const [reference, setReference] = useState(() => makeReference());
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
+  // Guards against a slow older price request overwriting a newer one
+  // when Refresh is tapped more than once.
+  const loadSeq = useRef(0);
 
   async function loadPrices() {
+    const seq = ++loadSeq.current;
     setLoading(true);
     const next = await fetchPrices();
+    if (seq !== loadSeq.current) return;
     setResult(next);
     setLoading(false);
   }
@@ -47,6 +54,7 @@ export default function Checkout() {
 
   const ngnAmount = parseNgnInput(ngnInput);
   const amountInvalid = ngnInput.trim() !== '' && !Number.isFinite(ngnAmount);
+  const amountNotPositive = Number.isFinite(ngnAmount) && ngnAmount <= 0 && ngnInput.trim() !== '';
   const price = result?.prices[token];
   const tokenAmount = price ? convertNgnToToken(ngnAmount, price.ngn) : 0;
   // The amount the customer actually pays: rounded to 6 decimals, the
@@ -129,7 +137,7 @@ export default function Checkout() {
         </div>
         <span className={isLive ? 'badge live' : 'badge demo'} role="status">
           <span className="badge-dot" aria-hidden="true" />
-          {loading ? 'Loading prices' : isLive ? 'Live CoinGecko prices' : 'Demo prices'}
+          {loading && !result ? 'Loading prices' : isLive ? 'Live CoinGecko prices' : 'Demo prices'}
         </span>
       </header>
 
@@ -191,13 +199,16 @@ export default function Checkout() {
                 onChange={(e) => setNgnInput(e.target.value)}
                 placeholder="10000"
                 maxLength={15}
-                aria-invalid={amountInvalid}
+                aria-invalid={amountInvalid || amountNotPositive}
                 aria-describedby="amount-help"
               />
             </span>
             <small id="amount-help" className="help">Type it like you say it. Commas are fine.</small>
             {amountInvalid && (
               <small className="warn" role="alert">That amount is not a number yet. Use digits only, for example 10000.</small>
+            )}
+            {amountNotPositive && (
+              <small className="warn" role="alert">Amount must be more than zero. For example 10000.</small>
             )}
             {amountTooSmall && (
               <small className="warn" role="alert">
@@ -252,11 +263,14 @@ export default function Checkout() {
               placeholder="Paste your Solana wallet address"
               spellCheck={false}
               aria-invalid={!walletOk}
+              aria-describedby="wallet-help"
             />
-            {!walletOk && <small className="warn" role="alert">This does not look like a Solana address yet.</small>}
-            {usingDemoWallet && walletOk && (
-              <small className="warn">Demo wallet shown. Paste your own wallet before taking real payment.</small>
-            )}
+            <span id="wallet-help">
+              {!walletOk && <small className="warn" role="alert">This does not look like a Solana address yet.</small>}
+              {usingDemoWallet && walletOk && (
+                <small className="warn">Demo wallet shown. Paste your own wallet before taking real payment.</small>
+              )}
+            </span>
           </label>
 
           <div className="field-row">

@@ -73,7 +73,14 @@ export async function fetchPrices(): Promise<PriceResult> {
     const data = (await res.json()) as SimplePriceResponse;
     const usdc = data['usd-coin'];
     const sol = data.solana;
-    if (!usdc?.ngn || !sol?.ngn || usdc.ngn <= 0 || sol.ngn <= 0) {
+    if (
+      !usdc?.ngn ||
+      !sol?.ngn ||
+      !Number.isFinite(usdc.ngn) ||
+      !Number.isFinite(sol.ngn) ||
+      usdc.ngn <= 0 ||
+      sol.ngn <= 0
+    ) {
       throw new Error('CoinGecko response is missing NGN prices');
     }
     return {
@@ -157,10 +164,15 @@ export function formatAmountForUrl(value: number): string {
 }
 
 export function formatNgn(value: number): string {
+  // Show kobo (2 decimals) whenever the value has a fractional part, so
+  // the receipt and the rate line always match the numbers used in the
+  // conversion. Whole naira amounts stay clean with no decimals.
+  const hasFraction = Number.isFinite(value) && Math.abs(value % 1) > 0;
   return new Intl.NumberFormat('en-NG', {
     style: 'currency',
     currency: 'NGN',
-    maximumFractionDigits: value >= 1000 ? 0 : 2,
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0,
   }).format(value);
 }
 

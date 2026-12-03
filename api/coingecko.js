@@ -67,18 +67,23 @@ export default async function handler(req, res) {
   }
 
   let upstreamRes;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     upstreamRes = await fetch(upstream, {
       headers: {
         accept: 'application/json',
         'x-cg-pro-api-key': apiKey,
       },
+      signal: controller.signal,
     });
   } catch {
+    clearTimeout(timer);
     return sendJson(res, 502, { error: 'CoinGecko request could not be completed' });
   }
 
   if (!upstreamRes.ok) {
+    clearTimeout(timer);
     const status = upstreamRes.status === 429 ? 429 : 502;
     return sendJson(res, status, {
       error: 'CoinGecko request failed with status ' + upstreamRes.status,
@@ -89,8 +94,10 @@ export default async function handler(req, res) {
   try {
     data = await upstreamRes.json();
   } catch {
+    clearTimeout(timer);
     return sendJson(res, 502, { error: 'CoinGecko returned invalid JSON' });
   }
+  clearTimeout(timer);
 
   // Short shared cache so repeat page loads do not burn API calls.
   res.setHeader('cache-control', 'public, s-maxage=30, stale-while-revalidate=60');
