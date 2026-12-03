@@ -5,6 +5,8 @@ import {
   fetchPrices,
   formatNgn,
   formatToken,
+  parseNgnInput,
+  roundTokenAmount,
   type PayToken,
   type PriceResult,
 } from '../lib/prices';
@@ -43,19 +45,31 @@ export default function Checkout() {
     void loadPrices();
   }, []);
 
-  const ngnAmount = Number(ngnInput.replace(/,/g, ''));
+  const ngnAmount = parseNgnInput(ngnInput);
+  const amountInvalid = ngnInput.trim() !== '' && !Number.isFinite(ngnAmount);
   const price = result?.prices[token];
   const tokenAmount = price ? convertNgnToToken(ngnAmount, price.ngn) : 0;
+  // The amount the customer actually pays: rounded to 6 decimals, the
+  // same value that goes into the Solana Pay QR code.
+  const payableAmount = roundTokenAmount(tokenAmount);
+  const amountTooSmall =
+    Number.isFinite(ngnAmount) && ngnAmount > 0 && tokenAmount > 0 && payableAmount <= 0;
   const walletOk = isValidSolanaAddress(recipient);
   const usingDemoWallet = recipient.trim() === DEMO_WALLET;
   const isLive = result?.source === 'live';
 
+  // A new token or a new recipient is a new payment request, so it gets
+  // a fresh reference to match the payment against in the wallet.
+  useEffect(() => {
+    setReference(makeReference());
+  }, [token, recipient]);
+
   const payUrl = useMemo(() => {
-    if (!walletOk || tokenAmount <= 0) return '';
+    if (!walletOk || payableAmount <= 0) return '';
     try {
       return buildSolanaPayUrl({
         recipient,
-        amount: tokenAmount,
+        amount: payableAmount,
         token,
         label: label.trim() || undefined,
         message: message.trim() || undefined,
@@ -65,10 +79,11 @@ export default function Checkout() {
     } catch {
       return '';
     }
-  }, [recipient, tokenAmount, token, label, message, reference, walletOk]);
+  }, [recipient, payableAmount, token, label, message, reference, walletOk]);
 
   useEffect(() => {
     let cancelled = false;
+    setError('');
     if (!payUrl) {
       setQrDataUrl('');
       return;
@@ -78,7 +93,10 @@ export default function Checkout() {
         if (!cancelled) setQrDataUrl(url);
       })
       .catch(() => {
-        if (!cancelled) setError('QR code could not be made. Copy the payment link instead.');
+        if (!cancelled) {
+          setQrDataUrl('');
+          setError('QR code could not be made. Copy the payment link instead.');
+        }
       });
     return () => {
       cancelled = true;
@@ -172,10 +190,20 @@ export default function Checkout() {
                 value={ngnInput}
                 onChange={(e) => setNgnInput(e.target.value)}
                 placeholder="10000"
+                maxLength={15}
+                aria-invalid={amountInvalid}
                 aria-describedby="amount-help"
               />
             </span>
             <small id="amount-help" className="help">Type it like you say it. Commas are fine.</small>
+            {amountInvalid && (
+              <small className="warn" role="alert">That amount is not a number yet. Use digits only, for example 10000.</small>
+            )}
+            {amountTooSmall && (
+              <small className="warn" role="alert">
+                That amount is too small to pay in {token}. Try a bigger naira amount.
+              </small>
+            )}
           </label>
 
           <div className="quick" aria-label="Quick amounts">
@@ -183,9 +211,9 @@ export default function Checkout() {
               <button
                 key={amount}
                 type="button"
-                className={ngnInput === String(amount) ? 'chip active' : 'chip'}
+                className={ngnAmount === amount ? 'chip active' : 'chip'}
                 onClick={() => setNgnInput(String(amount))}
-                aria-pressed={ngnInput === String(amount)}
+                aria-pressed={ngnAmount === amount}
               >
                 {formatNgn(amount)}
               </button>
@@ -249,7 +277,7 @@ export default function Checkout() {
             </div>
             <div className="receipt-row total">
               <span>Customer pays</span>
-              <strong className="mono">{formatToken(tokenAmount, token)}</strong>
+              <strong className="mono">{formatToken(payableAmount, token)}</strong>
             </div>
             <div className="receipt-row">
               <span>Rate used</span>
@@ -288,7 +316,7 @@ export default function Checkout() {
 
           {qrDataUrl && (
             <p className="qr-amount mono" aria-live="polite">
-              {formatToken(tokenAmount, token)} for {formatNgn(ngnAmount > 0 ? ngnAmount : 0)}
+              {formatToken(payableAmount, token)} for {formatNgn(ngnAmount > 0 ? ngnAmount : 0)}
             </p>
           )}
 

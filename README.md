@@ -47,7 +47,7 @@ Price data by CoinGecko: https://www.coingecko.com
 - Payments follow the Solana Pay standard: `solana:<recipient>?amount=...`
 - USDC payments add `spl-token` with the USDC mint address.
 - SOL payments use native SOL, so no `spl-token` parameter is added.
-- Each request carries a random 32 character `reference`, a `label`, a `message`, and a `memo` so the seller can match the payment in a wallet.
+- Each request carries a random 32 byte `reference` (a base58 encoded public key, as the Solana Pay spec requires), a `label`, a `message`, and a `memo` so the seller can match the payment in a wallet.
 - The QR code is generated locally in the browser with the free `qrcode` library. No payment data is sent to a server by this app.
 - The seller must confirm the payment in their own wallet before releasing goods. This app creates the payment request only. It does not hold funds and it does not move funds.
 

@@ -4,9 +4,18 @@ import {
   convertNgnToToken,
   DEMO_PRICES,
   fetchPrices,
+  formatAmountForUrl,
   formatToken,
+  parseNgnInput,
+  roundTokenAmount,
 } from '../lib/prices';
-import { buildSolanaPayUrl, isValidSolanaAddress, makeReference } from '../lib/solanaPay';
+import {
+  buildSolanaPayUrl,
+  decodeBase58,
+  encodeBase58,
+  isValidSolanaAddress,
+  makeReference,
+} from '../lib/solanaPay';
 
 const WALLET = '11111111111111111111111111111111';
 
@@ -31,9 +40,51 @@ describe('NGN conversion', () => {
     expect(DEMO_PRICES.SOL.ngn).toBe(232500);
   });
 
-  it('formats token amounts', () => {
+  it('formats token amounts with the same rounding as the payment URL', () => {
     expect(formatToken(10, 'USDC')).toBe('10.00 USDC');
-    expect(formatToken(1.5, 'SOL')).toBe('1.5000 SOL');
+    expect(formatToken(1.5, 'SOL')).toBe('1.50 SOL');
+    expect(formatToken(0.1114394, 'SOL')).toBe('0.111439 SOL');
+    expect(formatToken(0.0736, 'USDC')).toBe('0.0736 USDC');
+    expect(formatToken(0, 'USDC')).toBe('0.00 USDC');
+  });
+
+  it('rounds token amounts to 6 decimal places', () => {
+    expect(roundTokenAmount(7.3572001)).toBe(7.3572);
+    expect(roundTokenAmount(0.0000004)).toBe(0);
+    expect(roundTokenAmount(-1)).toBe(0);
+    expect(roundTokenAmount(Number.NaN)).toBe(0);
+  });
+
+  it('formats URL amounts without trailing zeros or exponent form', () => {
+    expect(formatAmountForUrl(10)).toBe('10');
+    expect(formatAmountForUrl(0.5)).toBe('0.5');
+    expect(formatAmountForUrl(7.3572)).toBe('7.3572');
+    expect(formatAmountForUrl(0.000007)).toBe('0.000007');
+  });
+});
+
+describe('naira amount parsing', () => {
+  it('accepts plain, comma, space and naira-sign input', () => {
+    expect(parseNgnInput('10000')).toBe(10000);
+    expect(parseNgnInput('10,000')).toBe(10000);
+    expect(parseNgnInput('10 000')).toBe(10000);
+    expect(parseNgnInput('₦5,000')).toBe(5000);
+    expect(parseNgnInput('1500.50')).toBe(1500.5);
+    expect(parseNgnInput(' 25000 ')).toBe(25000);
+  });
+
+  it('rejects text that is not a plain number', () => {
+    expect(parseNgnInput('')).toBeNaN();
+    expect(parseNgnInput('abc')).toBeNaN();
+    expect(parseNgnInput('1.2.3')).toBeNaN();
+    expect(parseNgnInput('10k')).toBeNaN();
+    expect(parseNgnInput('.')).toBeNaN();
+  });
+
+  it('keeps zero and negative values for the caller to reject', () => {
+    expect(parseNgnInput('0')).toBe(0);
+    expect(parseNgnInput('-500')).toBe(-500);
+    expect(convertNgnToToken(parseNgnInput('-500'), 1550)).toBe(0);
   });
 });
 
@@ -84,6 +135,7 @@ describe('price proxy fetch', () => {
 describe('Solana address check', () => {
   it('accepts a base58 address', () => {
     expect(isValidSolanaAddress(WALLET)).toBe(true);
+    expect(isValidSolanaAddress('DGRkJe7KjpStG3vShPeHYyga5DaxtcriDEHFNrEY675i')).toBe(true);
   });
 
   it('rejects short or invalid text', () => {
@@ -91,28 +143,48 @@ describe('Solana address check', () => {
     expect(isValidSolanaAddress('not a wallet!')).toBe(false);
     expect(isValidSolanaAddress('')).toBe(false);
   });
+
+  it('rejects base58 text that does not decode to 32 bytes', () => {
+    // 44 z characters pass a charset check but decode to 33 bytes.
+    expect(isValidSolanaAddress('z'.repeat(44))).toBe(false);
+    // 44 leading ones decode to 44 zero bytes.
+    expect(isValidSolanaAddress('1'.repeat(44))).toBe(false);
+  });
+
+  it('round-trips base58 encoding', () => {
+    const bytes = new Uint8Array([0, 0, 1, 2, 3, 250, 251, 252, 253, 254, 255]);
+    const encoded = encodeBase58(bytes);
+    expect(decodeBase58(encoded)).toEqual(bytes);
+    expect(decodeBase58('0OIl')).toBeNull();
+  });
 });
 
 describe('Solana Pay URL', () => {
   it('builds a USDC payment URL with the SPL token mint', () => {
+    const reference = makeReference();
     const url = buildSolanaPayUrl({
       recipient: WALLET,
       amount: 10,
       token: 'USDC',
       label: 'Market stall payment',
       message: 'Payment for goods',
-      reference: 'testreference123',
+      reference,
     });
     expect(url.startsWith('solana:' + WALLET + '?')).toBe(true);
-    expect(url).toContain('amount=10.00');
+    expect(url).toContain('amount=10');
     expect(url).toContain('spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
-    expect(url).toContain('reference=testreference123');
-    expect(url).toContain('label=Market+stall+payment');
+    expect(url).toContain('reference=' + reference);
+    expect(url).toContain('label=Market%20stall%20payment');
+  });
+
+  it('keeps 6 decimal places for small USDC amounts', () => {
+    const url = buildSolanaPayUrl({ recipient: WALLET, amount: 0.0736, token: 'USDC' });
+    expect(url).toContain('amount=0.0736');
   });
 
   it('builds a SOL payment URL without an SPL token', () => {
     const url = buildSolanaPayUrl({ recipient: WALLET, amount: 0.5, token: 'SOL' });
-    expect(url).toContain('amount=0.500000');
+    expect(url).toContain('amount=0.5');
     expect(url).not.toContain('spl-token');
   });
 
@@ -121,7 +193,21 @@ describe('Solana Pay URL', () => {
     expect(() => buildSolanaPayUrl({ recipient: WALLET, amount: 0, token: 'SOL' })).toThrow();
   });
 
-  it('makes a 32 character reference', () => {
-    expect(makeReference()).toHaveLength(32);
+  it('rejects an amount that rounds to zero at 6 decimal places', () => {
+    expect(() => buildSolanaPayUrl({ recipient: WALLET, amount: 0.0000004, token: 'USDC' })).toThrow();
+  });
+
+  it('rejects a reference that is not a 32 byte public key', () => {
+    expect(() =>
+      buildSolanaPayUrl({ recipient: WALLET, amount: 1, token: 'SOL', reference: 'testreference123' }),
+    ).toThrow();
+  });
+
+  it('makes references that decode to exactly 32 bytes', () => {
+    for (let i = 0; i < 25; i++) {
+      const reference = makeReference();
+      expect(isValidSolanaAddress(reference)).toBe(true);
+      expect(decodeBase58(reference)).toHaveLength(32);
+    }
   });
 });

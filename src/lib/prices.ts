@@ -60,9 +60,12 @@ interface SimplePriceResponse {
 }
 
 export async function fetchPrices(): Promise<PriceResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const res = await fetch(buildPriceProxyUrl(), {
       headers: { accept: 'application/json' },
+      signal: controller.signal,
     });
     if (!res.ok) {
       throw new Error('CoinGecko request failed with status ' + res.status);
@@ -70,7 +73,7 @@ export async function fetchPrices(): Promise<PriceResult> {
     const data = (await res.json()) as SimplePriceResponse;
     const usdc = data['usd-coin'];
     const sol = data.solana;
-    if (!usdc?.ngn || !sol?.ngn) {
+    if (!usdc?.ngn || !sol?.ngn || usdc.ngn <= 0 || sol.ngn <= 0) {
       throw new Error('CoinGecko response is missing NGN prices');
     }
     return {
@@ -97,14 +100,21 @@ export async function fetchPrices(): Promise<PriceResult> {
       note: 'Live prices from CoinGecko.',
     };
   } catch (err) {
+    const timedOut = err instanceof Error && err.name === 'AbortError';
     return {
       source: 'demo',
       fetchedAt: new Date().toISOString(),
       prices: DEMO_PRICES,
       note:
         'Live price request failed, demo prices shown instead. ' +
-        (err instanceof Error ? err.message : 'Unknown error'),
+        (timedOut
+          ? 'The request timed out.'
+          : err instanceof Error
+            ? err.message
+            : 'Unknown error'),
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -112,6 +122,38 @@ export function convertNgnToToken(ngnAmount: number, priceNgnPerToken: number): 
   if (!Number.isFinite(ngnAmount) || ngnAmount <= 0) return 0;
   if (!Number.isFinite(priceNgnPerToken) || priceNgnPerToken <= 0) return 0;
   return ngnAmount / priceNgnPerToken;
+}
+
+// Parse what a seller types into the amount box. Accepts commas, spaces
+// and a leading naira sign ("10,000", "10 000", "NGN 5000" style input
+// with the sign character). Returns NaN for anything that is not a
+// plain number with at most one decimal point.
+export function parseNgnInput(raw: string): number {
+  const cleaned = raw.replace(/[₦\s,]/g, '');
+  if (cleaned === '') return Number.NaN;
+  if (!/^-?\d*(\.\d*)?$/.test(cleaned) || cleaned === '-' || cleaned === '.' || cleaned === '-.') {
+    return Number.NaN;
+  }
+  return Number(cleaned);
+}
+
+// Token amounts are rounded to 6 decimal places (USDC has 6 decimals,
+// SOL amounts at 6 places are exact to the micro-SOL). The receipt and
+// the QR code both use this same rounded value so they always match.
+export function roundTokenAmount(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value * 1e6) / 1e6;
+}
+
+// Decimal string for the Solana Pay URL: 6 places max, trailing zeros
+// trimmed, never in exponent form.
+export function formatAmountForUrl(value: number): string {
+  const rounded = roundTokenAmount(value);
+  let text = rounded.toFixed(6);
+  if (text.includes('.')) {
+    text = text.replace(/0+$/, '').replace(/\.$/, '');
+  }
+  return text;
 }
 
 export function formatNgn(value: number): string {
@@ -123,6 +165,18 @@ export function formatNgn(value: number): string {
 }
 
 export function formatToken(value: number, token: PayToken): string {
-  const digits = token === 'USDC' ? 2 : 4;
-  return value.toFixed(digits) + ' ' + token;
+  // Same rounding as the Solana Pay URL, so the receipt always matches
+  // what the customer is asked to pay. At least 2 decimals are shown.
+  const rounded = roundTokenAmount(value);
+  let text = rounded.toFixed(6);
+  if (text.includes('.')) {
+    text = text.replace(/0+$/, '').replace(/\.$/, '');
+  }
+  const dot = text.indexOf('.');
+  if (dot === -1) {
+    text += '.00';
+  } else if (text.length - dot - 1 === 1) {
+    text += '0';
+  }
+  return text + ' ' + token;
 }
