@@ -66,11 +66,12 @@ export default function Checkout() {
   const usingDemoWallet = recipient.trim() === DEMO_WALLET;
   const isLive = result?.source === 'live';
 
-  // A new token or a new recipient is a new payment request, so it gets
-  // a fresh reference to match the payment against in the wallet.
+  // A new token, recipient or amount is a new payment request, so it
+  // gets a fresh reference. Reusing one reference across different
+  // amounts would make wallet-side payment matching ambiguous.
   useEffect(() => {
     setReference(makeReference());
-  }, [token, recipient]);
+  }, [token, recipient, payableAmount]);
 
   const payUrl = useMemo(() => {
     if (!walletOk || payableAmount <= 0) return '';

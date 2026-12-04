@@ -115,4 +115,18 @@ describe('CoinGecko proxy handler', () => {
     await handler(req(OK_URL), res);
     expect(res.statusCode).toBe(502);
   });
+
+  it('sends nosniff on all responses and no-store on errors only', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ 'usd-coin': { ngn: 1 }, solana: { ngn: 1 } }) })));
+    const ok = mockRes();
+    await handler(req(OK_URL), ok);
+    expect(ok.headers['x-content-type-options']).toBe('nosniff');
+    expect(ok.headers['cache-control']).toContain('s-maxage=30');
+
+    const bad = mockRes();
+    await handler(req('/api/coingecko?path=ping'), bad);
+    expect(bad.statusCode).toBe(400);
+    expect(bad.headers['x-content-type-options']).toBe('nosniff');
+    expect(bad.headers['cache-control']).toBe('no-store');
+  });
 });

@@ -16,6 +16,12 @@ const ALLOWED_CURRENCIES = new Set(['ngn', 'usd']);
 function sendJson(res, status, body) {
   res.statusCode = status;
   res.setHeader('content-type', 'application/json; charset=utf-8');
+  res.setHeader('x-content-type-options', 'nosniff');
+  // Error responses must never be cached by the CDN: a cached 429 or
+  // 502 would keep the app on demo prices after CoinGecko recovers.
+  if (status !== 200) {
+    res.setHeader('cache-control', 'no-store');
+  }
   res.end(JSON.stringify(body));
 }
 

@@ -83,6 +83,8 @@ export async function fetchPrices(): Promise<PriceResult> {
     ) {
       throw new Error('CoinGecko response is missing NGN prices');
     }
+    const finiteOr = (value: number | undefined, fallback: number | null): number | null =>
+      typeof value === 'number' && Number.isFinite(value) ? value : fallback;
     return {
       source: 'live',
       fetchedAt: new Date().toISOString(),
@@ -92,16 +94,16 @@ export async function fetchPrices(): Promise<PriceResult> {
           symbol: 'USDC',
           name: 'USD Coin',
           ngn: usdc.ngn,
-          usd: usdc.usd ?? 1,
-          change24h: usdc.ngn_24h_change ?? null,
+          usd: finiteOr(usdc.usd, 1) ?? 1,
+          change24h: finiteOr(usdc.ngn_24h_change, null),
         },
         SOL: {
           id: 'solana',
           symbol: 'SOL',
           name: 'Solana',
           ngn: sol.ngn,
-          usd: sol.usd ?? 0,
-          change24h: sol.ngn_24h_change ?? null,
+          usd: finiteOr(sol.usd, 0) ?? 0,
+          change24h: finiteOr(sol.ngn_24h_change, null),
         },
       },
       note: 'Live prices from CoinGecko.',
